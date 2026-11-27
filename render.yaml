@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: order-status-portal
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NIMBUSPOST_API_KEY
+        sync: false
+      - key: NIMBUSPOST_API_SECRET
+        sync: false
+      - key: TEAM_PASSCODE
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true

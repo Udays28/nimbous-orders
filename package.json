@@ -1,0 +1,10 @@
+{
+  "name": "order-status-portal",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  }
+}

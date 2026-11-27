@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Order Status</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --ink: #0f172a; --muted: #64748b; --line: #e5e7eb;
+    --brand: #0f172a; --accent: #2563eb;
+    --s-new: #64748b; --s-ready: #b45309; --s-transit: #2563eb; --s-ofd: #7c3aed;
+    --s-done: #15803d; --s-bad: #dc2626; --s-rto: #c2410c;
+    --r: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f17; --card: #141a24; --ink: #e5e7eb; --muted: #94a3b8; --line: #263041; --brand: #0b0f17; --accent: #60a5fa;
+      --s-new: #94a3b8; --s-ready: #f59e0b; --s-transit: #60a5fa; --s-ofd: #a78bfa; --s-done: #4ade80; --s-bad: #f87171; --s-rto: #fb923c; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 0 14px calc(24px + env(safe-area-inset-bottom)); }
+
+  header { position: sticky; top: 0; z-index: 5; background: var(--brand); color: #fff; padding: calc(12px + env(safe-area-inset-top)) 0 14px; }
+  header .wrap { padding-bottom: 0; }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .top h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  form.search { display: flex; gap: 8px; }
+  form.search input { flex: 1; min-width: 0; height: 48px; border-radius: 12px; border: 0; padding: 0 14px; background: #fff; color: #0f172a; font-size: 17px; }
+  form.search button { height: 48px; padding: 0 18px; border-radius: 12px; border: 0; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { form.search button { color: #0b0f17; } }
+  .hint { font-size: 13px; color: #94a3b8; margin-top: 8px; }
+
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 14px 0 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--card); border-color: var(--ink); }
+
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 2px 8px; font-weight: 600; }
+  .list { display: grid; gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; }
+  .card.tap { cursor: pointer; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .num { font-weight: 650; font-size: 17px; word-break: break-all; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .badge { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+
+  .detail .big { font-size: 22px; font-weight: 700; margin: 10px 0 2px; color: var(--c); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin-top: 14px; font-size: 15px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; text-align: right; word-break: break-word; }
+  .tl { list-style: none; margin: 16px 0 4px; padding: 0; }
+  .tl li { position: relative; padding: 0 0 14px 26px; font-size: 15px; }
+  .tl li::before { content: ""; position: absolute; left: 5px; top: 6px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); background: var(--card); }
+  .tl li::after { content: ""; position: absolute; left: 10px; top: 18px; bottom: 0; width: 2px; background: var(--line); }
+  .tl li:last-child::after { display: none; }
+  .tl li.on::before { background: var(--c); border-color: var(--c); }
+  .tl li.on::after { background: color-mix(in srgb, var(--c) 45%, var(--line)); }
+  .tl li:not(.on) { color: var(--muted); }
+  .tl time { display: block; font-size: 13px; color: var(--muted); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .btn.primary { color: #0b0f17; } }
+  .items { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  .back { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 14px 0 0; cursor: pointer; }
+
+  .msg { text-align: center; color: var(--muted); padding: 28px 10px; }
+  .skel { height: 72px; border-radius: var(--r); background: linear-gradient(90deg, var(--card), var(--line), var(--card)); background-size: 200% 100%; animation: sh 1.2s infinite; }
+  @keyframes sh { to { background-position: -200% 0; } }
+  .more { width: 100%; margin-top: 10px; }
+
+  .login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+  .login .card { width: 100%; max-width: 360px; padding: 24px; }
+  .login h1 { margin: 0 0 4px; font-size: 22px; }
+  .login input { width: 100%; height: 52px; margin: 18px 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 0 14px; font-size: 20px; letter-spacing: .2em; text-align: center; }
+  .login .btn { width: 100%; }
+  .err { color: var(--s-bad); font-size: 14px; min-height: 20px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-top: 14px; }
+  .tab { height: 40px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 15px; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .tab[aria-selected="true"] { background: var(--ink); color: var(--card); }
+  .pill { font-size: 12px; font-weight: 700; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--s-bad); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .tile { text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 10px 11px; cursor: pointer; position: relative; overflow: hidden; }
+  .tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); }
+  .tile b { display: block; font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile span { display: block; font-size: 12.5px; line-height: 1.25; color: var(--muted); }
+  .tile[aria-pressed="true"] { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset; }
+  .updated { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
+
+  .why { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--c); display: flex; gap: 6px; align-items: baseline; }
+  .why::before { content: "⚠"; }
+
+  .cust { border-left: 3px solid var(--accent); }
+  .cust .name { font-size: 18px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; text-align: center; }
+  .stats div { background: var(--bg); border-radius: 10px; padding: 8px 2px; }
+  .stats b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 11.5px; color: var(--muted); }
+  .risk { margin-top: 10px; padding: 8px 10px; border-radius: 10px; font-weight: 600; font-size: 14px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+  .ok { --c: var(--s-done); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="boot" class="msg" style="padding-top:40vh">Loading…</div>
+<div id="login" class="login" hidden>
+  <form class="card" id="loginForm">
+    <h1>Order Status</h1>
+    <div class="sub">Enter the team passcode to continue.</div>
+    <input id="pass" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••••" required>
+    <div class="err" id="loginErr"></div>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="wrap">
+      <div class="top"><h1>Order Status</h1></div>
+      <form class="search" id="searchForm" role="search">
+        <input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Order, AWB, phone or name" aria-label="Order number, AWB, customer phone or name">
+        <button type="submit">Search</button>
+      </form>
+      <div class="hint">e.g. 9734, Uday3, an AWB, 98xxxxxxxx, or Lakshita</div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="results"></div>
+    <section id="browse">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tabAll" aria-selected="true">All orders</button>
+        <button class="tab" role="tab" id="tabAttn" aria-selected="false">Attention <span class="pill" id="attnCount" hidden></span></button>
+      </div>
+      <div id="tiles" class="tiles"></div>
+      <div class="chips" id="chips" role="toolbar" aria-label="Filter" hidden></div>
+      <div class="updated" id="updated"></div>
+      <h2 id="listTitle">Recent orders</h2>
+      <div class="list" id="list"></div>
+      <button class="btn more" id="more" hidden>Load more</button>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n) => n == null ? "" : "₹" + Number(n).toLocaleString("en-IN");
+const fmt = (d, withTime = true) => {
+  if (!d) return "";
+  const dt = new Date(d);
+  if (isNaN(dt)) return esc(d);
+  return dt.toLocaleString("en-IN", withTime ? { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short" });
+};
+
+const COLORS = {
+  created: "--s-new", pickup_pending: "--s-ready", pickup_scheduled: "--s-ready", pickup_failed: "--s-bad",
+  pickup_completed: "--s-transit", in_transit: "--s-transit", out_for_delivery: "--s-ofd",
+  delivered: "--s-done", ndr: "--s-bad", cancelled: "--s-bad",
+};
+const color = (s) => `var(${COLORS[s] || (String(s).startsWith("rto") ? "--s-rto" : "--s-new")})`;
+const badge = (o) => `<span class="badge" style="--c:${color(o.status)}">${esc(o.statusLabel)}</span>`;
+
+
+async function api(path, opts) {
+  const r = await fetch(path, { credentials: "same-origin", ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && data.error === "login") { showLogin(); throw new Error("login"); }
+  if (!r.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+}
+
+// ---------- login ----------
+function showLogin() { $("#boot").hidden = true; $("#app").hidden = true; $("#login").hidden = false; $("#pass").focus(); }
+function showApp() { $("#boot").hidden = true; $("#login").hidden = true; $("#app").hidden = false; }
+$("#loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("#loginErr").textContent = "";
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode: $("#pass").value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Could not sign in");
+    $("#pass").value = "";
+    startApp();
+  } catch (err) { $("#loginErr").textContent = err.message; }
+};
+
+// ---------- cards ----------
+function summaryCard(o) {
+  const where = [o.customer.name, o.customer.city].filter(Boolean).join(" · ");
+  return `<div class="card tap" data-id="${esc(o.id)}" role="button" tabindex="0">
+    <div class="row"><div class="num">${esc(o.number)}</div>${badge(o)}</div>
+    <div class="sub">${esc(where)}</div>
+    <div class="row sub"><span>${fmt(o.orderDate)}</span><span>${money(o.total)} · ${esc(o.payment || "")}</span></div>
+    ${o.attention ? `<div class="why" style="--c:var(${o.attention.level === 1 ? "--s-bad" : o.attention.level === 2 ? "--s-rto" : "--s-ready"})">${esc(o.attention.text)}</div>` : ""}
+  </div>`;
+}
+
+function detailCard(o) {
+  const s = o.shipment;
+  const c = color(o.status);
+  const ev = s?.events || {};
+  const rto = String(o.status).startsWith("rto");
+  const steps = rto
+    ? [["Booked", ev.booked], ["Picked up", ev.picked], ["Return started", ev.rtoInitiated], ["Returned to warehouse", ev.rtoDelivered]]
+    : [["Order placed", o.orderDate], ["Shipment booked", ev.booked], ["Picked up", ev.picked || ev.shipped], ["Out for delivery", ev.ofd], ["Delivered", ev.delivered]];
+  // A step is "done" if it has a time, or if a later step has one.
+  let lastDone = -1; steps.forEach(([, t], i) => { if (t) lastDone = i; });
+  const timeline = o.status === "cancelled"
+    ? `<ul class="tl"><li class="on">Order placed<time>${fmt(o.orderDate)}</time></li><li class="on">Cancelled<time>${fmt(ev.cancelled)}</time></li></ul>`
+    : `<ul class="tl">${steps.map(([label, t], i) => `<li class="${i <= lastDone ? "on" : ""}">${label}${t ? `<time>${fmt(t)}</time>` : ""}</li>`).join("")}</ul>`;
+
+  let headline = o.statusLabel;
+  if (!rto && o.status !== "delivered" && o.status !== "cancelled" && s?.edd) headline += ` · ETA ${fmt(s.edd, false)}`;
+
+  const kv = [
+    ["Customer", o.customer.name],
+    ["Phone", o.customer.phone],
+    ["Deliver to", [o.customer.city, o.customer.state, o.customer.pincode].filter(Boolean).join(", ")],
+    ["Courier", s?.courier],
+    ["AWB", s?.awb],
+    s?.rtoAwb && ["Return AWB", s.rtoAwb],
+    o.status === "pickup_scheduled" && s?.pickup && ["Pickup", fmt(`${s.pickup.date}T${s.pickup.time || "00:00"}`)],
+    o.reason && ["Reason", o.reason],
+    ["Amount", `${money(o.total)} (${esc(o.payment || "")})`],
+    o.cod > 0 && ["To collect", money(o.cod)],
+    ["Channel", o.channel],
+    ["Last update", fmt(o.updatedAt)],
+  ].filter((x) => x && x[1]);
+
+  const share = o.trackingUrl ? `Hi ${o.customer.name || ""}, your order ${o.number} is ${o.statusLabel}. Track it here: ${o.trackingUrl}` : "";
+  return `<div class="card detail" style="--c:${c}">
+    <div class="row"><div class="num">${esc(o.number)}</div>${badge(o)}</div>
+    <div class="big">${esc(headline)}</div>
+    ${timeline}
+    <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    ${o.items.length ? `<div class="items">${o.items.map((i) => `${esc(i.name)} × ${esc(i.qty)}`).join("<br>")}</div>` : ""}
+    <div class="actions">
+      ${o.trackingUrl ? `<a class="btn primary" href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track live</a>` : ""}
+      ${share ? `<button class="btn" data-share="${esc(share)}">Share with customer</button>` : ""}
+      ${s?.awb ? `<button class="btn" data-copy="${esc(s.awb)}">Copy AWB</button>` : ""}
+    </div>
+  </div>`;
+}
+
+document.addEventListener("click", async (e) => {
+  const sh = e.target.closest("[data-share]");
+  if (sh) {
+    const text = sh.dataset.share;
+    if (navigator.share) { navigator.share({ text }).catch(() => {}); }
+    else { location.href = "https://wa.me/?text=" + encodeURIComponent(text); }
+    return;
+  }
+  const cp = e.target.closest("[data-copy]");
+  if (cp) { await navigator.clipboard?.writeText(cp.dataset.copy); const t = cp.textContent; cp.textContent = "Copied"; setTimeout(() => (cp.textContent = t), 1200); return; }
+  const card = e.target.closest(".card.tap");
+  if (card) openOrder(card.dataset.id);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".card.tap")) openOrder(e.target.dataset.id); });
+
+// ---------- customer card ----------
+function customerCard(c) {
+  if (!c) return "";
+  const since = c.firstOrder ? new Date(c.firstOrder).toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : "";
+  const risk = c.risk
+    ? `<div class="risk" style="--c:var(${c.risk.level === "high" ? "--s-bad" : "--s-ready"})">⚠ ${esc(c.risk.text)}${c.risk.level === "high" ? " · think twice before COD" : ""}</div>`
+    : (c.delivered >= 2 ? `<div class="risk ok">✓ Good customer · no returns</div>` : "");
+  return `<div class="card cust">
+    <div class="name">${esc(c.name || "Customer")}</div>
+    <div class="sub">${esc([c.city, `${c.orders} order${c.orders > 1 ? "s" : ""}`, since && `since ${since}`].filter(Boolean).join(" · "))}</div>
+    <div class="stats">
+      <div><b>${c.delivered}</b><span>Delivered</span></div>
+      <div><b>${c.inProgress}</b><span>Active</span></div>
+      <div><b>${c.rto}</b><span>Returned</span></div>
+      <div><b>${c.cancelled}</b><span>Cancelled</span></div>
+    </div>
+    <div class="row sub" style="margin-top:10px"><span>Total value</span><b style="color:var(--ink)">${money(c.value)}</b></div>
+    ${risk}
+  </div>`;
+}
+
+// ---------- search ----------
+const known = new Map(); // id -> order (from lists/search)
+function remember(list) { list.forEach((o) => known.set(o.id, o)); }
+
+let matchesView = null; // {html, count, scroll} when a search returned several orders
+function goHome() { matchesView = null; $("#results").innerHTML = ""; $("#browse").hidden = false; $("#q").value = ""; history.replaceState(null, "", "/"); }
+function showResults(html, back) {
+  const label = back ? `← Back to ${matchesView.count} results` : "← Back to orders";
+  $("#results").innerHTML = html + `<button class="back" id="backBtn">${label}</button>`;
+  $("#browse").hidden = true;
+  $("#backBtn").onclick = back ? () => { const y = matchesView.scroll; showResults(matchesView.html); window.scrollTo({ top: y }); } : goHome;
+  window.scrollTo({ top: 0 });
+}
+let openSeq = 0;
+async function openOrder(id) {
+  const o = known.get(id); if (!o) return;
+  const fromMatches = !!matchesView && $("#browse").hidden;
+  if (fromMatches) matchesView.scroll = window.scrollY;
+  const browseScroll = $("#browse").hidden ? null : window.scrollY;
+  const render = (ord) => {
+    showResults(`<h2>Order</h2>${detailCard(ord)}`, fromMatches);
+    if (browseScroll != null) $("#backBtn").onclick = () => { $("#results").innerHTML = ""; $("#browse").hidden = false; window.scrollTo({ top: browseScroll }); };
+  };
+  render(o);
+  // Lists can be a few minutes old, so refresh this one order live.
+  const seq = ++openSeq;
+  try {
+    const { order } = await api("/api/order?id=" + encodeURIComponent(id));
+    if (seq !== openSeq || !$("#results").innerHTML.includes(esc(o.number))) return;
+    if (o.attention) order.attention = o.attention;
+    known.set(id, order);
+    const y = window.scrollY; render(order); window.scrollTo({ top: y });
+  } catch {}
+}
+
+$("#searchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("#q").value.trim();
+  if (!q) return;
+  $("#q").blur();
+  matchesView = null;
+  showResults(`<h2>Searching…</h2><div class="skel"></div>`);
+  history.replaceState(null, "", "/?q=" + encodeURIComponent(q));
+  try {
+    const { orders, customer, nameMatches, loading } = await api("/api/search?q=" + encodeURIComponent(q));
+    remember(orders);
+    if (!orders.length) return showResults(loading
+      ? `<div class="msg">The portal is still loading orders after a restart.<br>Try again in a minute.</div>`
+      : `<div class="msg">No order found for “${esc(q)}”.<br>Check the order number, AWB, phone or name.</div>`);
+    if (orders.length === 1 && !customer) return showResults(`<h2>Order</h2>${detailCard(orders[0])}`);
+    const title = customer ? `${orders.length} order${orders.length > 1 ? "s" : ""}`
+      : nameMatches && nameMatches === orders.length ? `${orders.length} order${orders.length > 1 ? "s" : ""} for “${esc(q)}”`
+      : `${orders.length} matches`;
+    matchesView = { count: orders.length, scroll: 0, html: `${customer ? `<h2>Customer</h2>${customerCard(customer)}` : ""}<h2>${title}</h2><div class="list">${orders.map(summaryCard).join("")}</div>` };
+    showResults(matchesView.html);
+  } catch (err) { if (err.message !== "login") showResults(`<div class="msg">${esc(err.message)}</div>`); }
+};
+
+// ---------- browse ----------
+const GROUP_COLOR = { created: "--s-new", pickup_pending: "--s-ready", pickup_scheduled: "--s-ready", in_transit: "--s-transit",
+  out_for_delivery: "--s-ofd", ndr: "--s-bad", delivered: "--s-done", rto: "--s-rto", cancelled: "--s-bad" };
+let mode = "all", filter = "", page = 1, summary = null;
+
+const ago = (t) => { if (!t) return ""; const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+function renderTiles() {
+  if (!summary?.ready) { $("#tiles").innerHTML = ""; $("#updated").textContent = "Loading order counts…"; return; }
+  const tiles = summary.groups;
+  $("#tiles").innerHTML = tiles.map((g) => `<button class="tile" data-g="${g.key}" aria-pressed="${g.key === filter}" style="--c:var(${GROUP_COLOR[g.key] || "--accent"})"><b>${g.count.toLocaleString("en-IN")}</b><span>${esc(g.label)}</span></button>`).join("");
+  $("#updated").textContent = `${summary.total.toLocaleString("en-IN")} orders · updated ${ago(summary.updatedAt)}${filter ? " · tap the tile again to show all" : ""}`;
+  $("#attnCount").textContent = summary.attention; $("#attnCount").hidden = !summary.attention;
+}
+async function loadSummary() {
+  try { summary = await api("/api/summary"); renderTiles(); if (!summary.ready) setTimeout(loadSummary, 5000); }
+  catch {}
+}
+$("#tiles").onclick = (e) => {
+  const t = e.target.closest(".tile"); if (!t) return;
+  filter = t.dataset.g === filter && filter ? "" : t.dataset.g;
+  renderTiles();
+  $("#listTitle").textContent = filter ? summary.groups.find((g) => g.key === filter)?.label || "Orders" : "Recent orders";
+  loadList(true);
+};
+
+function setMode(m) {
+  mode = m; filter = "";
+  $("#tabAll").setAttribute("aria-selected", m === "all");
+  $("#tabAttn").setAttribute("aria-selected", m === "attn");
+  $("#tiles").hidden = m !== "all";
+  $("#chips").hidden = m !== "attn";
+  $("#updated").hidden = m !== "all";
+  $("#listTitle").textContent = m === "all" ? "Recent orders" : "Needs attention";
+  if (m === "all") renderTiles();
+  loadList(true);
+}
+$("#tabAll").onclick = () => setMode("all");
+$("#tabAttn").onclick = () => setMode("attn");
+$("#chips").onclick = (e) => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", c === b));
+  loadList(true);
+};
+
+async function loadList(reset) {
+  if (reset) { page = 1; $("#list").innerHTML = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`; }
+  $("#more").hidden = true;
+  try {
+    const url = mode === "attn"
+      ? `/api/attention?page=${page}${filter ? "&type=" + filter : ""}`
+      : `/api/recent?page=${page}${filter ? "&status=" + filter : ""}`;
+    const data = await api(url);
+    const { orders, hasMore } = data;
+    if (mode === "attn" && reset && data.types) {
+      const chips = [{ key: "", label: "All", count: data.total }, ...data.types.filter((t) => t.count)];
+      $("#chips").innerHTML = chips.map((t) => `<button class="chip" data-f="${t.key}" aria-pressed="${t.key === filter}">${esc(t.label)} · ${t.count}</button>`).join("");
+    }
+    remember(orders);
+    const empty = mode === "attn" ? (data.loading ? "Still loading orders…" : "Nothing needs attention right now 🎉") : "No orders here.";
+    const html = orders.map(summaryCard).join("");
+    if (reset) $("#list").innerHTML = html || `<div class="msg">${empty}</div>`;
+    else $("#list").insertAdjacentHTML("beforeend", html);
+    $("#more").hidden = !hasMore;
+  } catch (err) { if (err.message !== "login") $("#list").innerHTML = `<div class="msg">${esc(err.message)}</div>`; }
+}
+$("#more").onclick = () => { page++; loadList(false); };
+
+// ---------- start ----------
+function startApp() {
+  showApp(); loadSummary(); loadList(true);
+  setInterval(loadSummary, 2 * 60e3);
+  const q = new URLSearchParams(location.search).get("q");
+  if (q) { $("#q").value = q; $("#searchForm").requestSubmit(); }
+}
+(async () => {
+  try { await api("/api/summary"); startApp(); }
+  catch (err) { if (err.message !== "login") startApp(); }
+})();
+</script>
+</body>
+</html>
