@@ -22,7 +22,7 @@ Open http://localhost:3000. Phones on the same Wi-Fi can use the "Phones on same
 
 - **Status tiles**: live counts for New, Pickup pending, Pickup scheduled, In transit, Out for delivery, Undelivered, Delivered, RTO and Cancelled. Tap a tile to list those orders.
 - **Attention tab**: orders that need action, most urgent first: failed deliveries, failed pickups, late shipments (past expected delivery), returns in progress, delayed pickups, and orders not shipped after 3 days (last 60 days only). Chips filter by reason.
-- **Search** by order number (`9734`, `#9734`, `Uday3`), AWB, customer phone, or customer name (`Lakshita`, `rohit desh`).
+- **Search** by order number (`9734`, `#9734`, `Uday3`), AWB, customer phone, or customer name (`first name`, `first last`).
 - **Customer card** on phone search: orders delivered/active/returned/cancelled, total value, customer since, and a risk badge when they have returned orders (helps decide on COD).
 - **Order detail**: status, timeline, courier, AWB, ETA, pickup time, amount, items, live tracking link, a "Share with customer" button, and the customer's phone with all but the last 4 digits hidden. Always fetched live when opened.
 

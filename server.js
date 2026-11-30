@@ -10,7 +10,7 @@ import { NimbusPost, NimbusPostError } from "./nimbuspost.js";
 const PORT = Number(process.env.PORT) || 3000;
 const PASSCODE = process.env.TEAM_PASSCODE;
 if (!PASSCODE) throw new Error("Set TEAM_PASSCODE in .env");
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash("sha256").update("np:" + PASSCODE + process.env.NIMBUSPOST_API_SECRET).digest("hex");
+const SESSION_SECRET = crypto.createHash("sha256").update("np:" + PASSCODE + (process.env.SESSION_SECRET || process.env.NIMBUSPOST_API_SECRET)).digest("hex");
 const SESSION_DAYS = 30;
 
 const np = new NimbusPost();
@@ -30,16 +30,29 @@ function isAuthed(req) {
   const good = sign(exp);
   return sig.length === good.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good)) && Number(exp) > Date.now();
 }
+// Login limits: 5 wrong passcodes per visitor, and 50 across everyone, per 15 minutes.
+// The overall limit doesn't depend on the visitor's address, so faking addresses can't get around it.
+// People already signed in are never affected.
+const LOGIN_WINDOW = 15 * 60e3, MAX_PER_IP = 5, MAX_TOTAL = 50;
 const failedLogins = new Map(); // ip -> {count, until}
+let totalFailures = { count: 0, until: 0 };
+function clientIp(req) {
+  // On Render, Cloudflare sets cf-connecting-ip itself. x-forwarded-for can be sent by the visitor, so it isn't used.
+  return (process.env.RENDER && req.headers["cf-connecting-ip"]) || req.socket.remoteAddress;
+}
 function loginBlocked(ip) {
-  const f = failedLogins.get(ip);
-  return f && f.count >= 5 && f.until > Date.now();
+  const now = Date.now(), f = failedLogins.get(ip);
+  return (totalFailures.until > now && totalFailures.count >= MAX_TOTAL) || (!!f && f.until > now && f.count >= MAX_PER_IP);
 }
 function noteFailure(ip) {
-  const f = failedLogins.get(ip) || { count: 0, until: 0 };
-  f.count = f.until < Date.now() ? 1 : f.count + 1;
-  f.until = Date.now() + 15 * 60e3;
-  failedLogins.set(ip, f);
+  const now = Date.now();
+  if (totalFailures.until <= now) {
+    totalFailures = { count: 0, until: now + LOGIN_WINDOW };
+    for (const [k, v] of failedLogins) if (v.until <= now) failedLogins.delete(k);
+  }
+  totalFailures.count++;
+  const f = failedLogins.get(ip);
+  failedLogins.set(ip, { count: f && f.until > now ? f.count + 1 : 1, until: now + LOGIN_WINDOW });
 }
 
 // ---------- order shaping: only what sales needs ----------
@@ -290,16 +303,18 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://x");
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+  let url;
+  try { url = new URL(req.url, "http://x"); } catch { return send(res, 400, "Bad request"); } // a malformed URL must not crash the server
+  const ip = clientIp(req);
   const secure = req.headers["x-forwarded-proto"] === "https";
   try {
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return send(res, 200, PAGE);
     if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, { ok: true, store: { ready: store.ready, orders: store.byId.size } });
 
     if (req.method === "POST" && url.pathname === "/api/login") {
+      const passcode = (await readBody(req))?.passcode;
+      // Checked after the body arrives, so many simultaneous requests can't slip past the limit.
       if (loginBlocked(ip)) return send(res, 429, { error: "Too many attempts. Try again in 15 minutes." });
-      const { passcode } = await readBody(req);
       const a = Buffer.from(String(passcode || "")), b = Buffer.from(PASSCODE);
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { noteFailure(ip); return send(res, 401, { error: "Wrong passcode" }); }
       failedLogins.delete(ip);
