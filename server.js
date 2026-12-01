@@ -93,7 +93,7 @@ function shape(o) {
 }
 
 // What the browser gets: never the full phone numbers or internal search keys.
-const pub = ({ phones, nameWords, keys, ...r }) => r;
+const pub = ({ phones, nameWords, keys, fin, ...r }) => r;
 
 // NimbusPost search is exact + case-sensitive, so try the likely spellings.
 function variants(q) {
@@ -118,6 +118,11 @@ function record(o) {
   const r = shape(o);
   r.phones = [...new Set([o.shipping_address?.phone, o.shipping_address?.phone_alt, o.billing_address?.phone].map(phone10).filter(Boolean))];
   r.nameWords = words(o.shipping_address?.name);
+  const sh = o.shipment || {}, n = (v) => Number(v) || 0;
+  r.fin = { // server-side only
+    reverse: o.order_type === "reverse", remit: sh.remittance_phase || "",
+    fwd: n(sh.forward_charges), codFee: n(sh.cod_charges), rto: n(sh.rto_charges), weight: n(sh.discrepancy_charges?.total),
+  };
   r.keys = [o.order_number, o.external_order_number, o.channel_order_id, o.shipment?.awb].map(norm).filter(Boolean);
   return r;
 }
@@ -171,7 +176,7 @@ const GROUPS = [
   { key: "created", label: "New", statuses: ["created"] },
   { key: "pickup_pending", label: "Pickup pending", statuses: ["pickup_pending", "pickup_failed"] },
   { key: "pickup_scheduled", label: "Pickup scheduled", statuses: ["pickup_scheduled"] },
-  { key: "in_transit", label: "In transit", statuses: ["in_transit", "pickup_completed"] },
+  { key: "in_transit", label: "In transit", statuses: ["in_transit", "pickup_completed", "reached_at_destination"] },
   { key: "out_for_delivery", label: "Out for delivery", statuses: ["out_for_delivery"] },
   { key: "ndr", label: "Undelivered", statuses: ["ndr"] },
   { key: "delivered", label: "Delivered", statuses: ["delivered"] },
@@ -195,7 +200,7 @@ function attentionReason(r, now = Date.now()) {
   if (s === "ndr") return { type: "ndr", level: 1, text: r.reason ? `Delivery failed: ${r.reason}` : "Delivery attempt failed" };
   if (s === "pickup_failed") return { type: "pickup_failed", level: 1, text: "Courier pickup failed" };
   if (s === "rto_in_transit" || s === "rto_out_for_delivery" || s === "rto_initiated") return { type: "rto", level: 2, text: "Being returned to warehouse (RTO)" };
-  if (["in_transit", "pickup_completed", "out_for_delivery"].includes(s) && edd && edd < now - 24 * HOUR)
+  if (["in_transit", "pickup_completed", "reached_at_destination", "out_for_delivery"].includes(s) && edd && edd < now - 24 * HOUR)
     return { type: "late", level: 2, text: `Late: expected ${days(now - edd)} ago` };
   if (s === "pickup_pending" && since(r.shipment?.events.booked || r.updatedAt) > 48) return { type: "pickup_wait", level: 3, text: `Waiting for pickup ${days(since(r.shipment?.events.booked || r.updatedAt) * HOUR)}` };
   if (s === "pickup_scheduled" && r.shipment?.pickup?.date && new Date(r.shipment.pickup.date + "T23:59:00+05:30").getTime() < now) return { type: "pickup_wait", level: 3, text: "Pickup date passed, not picked up" };
@@ -216,6 +221,145 @@ function attention() {
     if (why) out.push({ ...r, attention: why });
   }
   return out.sort((a, b) => a.attention.level - b.attention.level || byDateDesc(a, b));
+}
+
+// ---------- finance (COD money) ----------
+// Every COD order lands in exactly one bucket, using the COD amount the courier has to collect (not the order price).
+// A clone is the same order number + same phone (#123, #123-copy, 123-c ...). Only "new" and "RTO" need clone handling:
+// a parcel already with the courier really does carry its own COD.
+const PAYOUT_LATE_DAYS = 10; // payouts normally arrive within 8 days of delivery
+const NEW_MAX_DAYS = 60;     // unshipped orders older than this are listed separately
+const FIN_BUCKETS = [
+  { key: "new", label: "New orders", section: "coming" },
+  { key: "pickup", label: "Waiting for pickup", section: "coming" },
+  { key: "transit", label: "In transit", section: "coming" },
+  { key: "ofd", label: "Out for delivery", section: "coming" },
+  { key: "ndr", label: "Undelivered (NDR)", section: "coming" },
+  { key: "due", label: "Payout due", section: "payout" },
+  { key: "late", label: `Payout late (${PAYOUT_LATE_DAYS}+ days)`, section: "payout" },
+  { key: "paid", label: "Paid to you", section: "payout" },
+  { key: "rto_moving", label: "RTO on the way back", section: "returns" },
+  { key: "rto_lost", label: "RTO returned", section: "returns" },
+  { key: "rto_resent", label: "RTO, sent again", section: "other" },
+  { key: "lost", label: "Lost by courier", section: "returns" },
+  { key: "cancelled", label: "Cancelled", section: "other" },
+  { key: "new_old", label: `Unshipped ${NEW_MAX_DAYS}+ days`, section: "other" },
+  { key: "copies", label: "Repeat clones", section: "other" },
+];
+const MOVING = ["pickup", "transit", "ofd", "ndr"];
+function family(r) {
+  const n = String(r.number || "").trim().replace(/^#\s*/, "");
+  const m = n.match(/^(\d{3,})(?:[\s_-]*(?:copy|rto|\d?c\d?|r))*$/i);
+  return (m ? m[1] : n.toLowerCase().replace(/(?:-copy|-c)+$/, "")) + "|" + (r.phones[0] || r.id);
+}
+const DAY = 24 * 3600e3;
+const FIN_PERIODS = ["all", "month", "last_month", "30d"];
+function inPeriod(date, period, now) {
+  if (period === "30d") return now - new Date(date) <= 30 * DAY;
+  if (period !== "month" && period !== "last_month") return true;
+  const ist = (t) => new Date(new Date(t).getTime() + 5.5 * 3600e3);
+  const d = ist(date), n = ist(now);
+  return (n.getUTCFullYear() * 12 + n.getUTCMonth()) - (d.getUTCFullYear() * 12 + d.getUTCMonth()) === (period === "month" ? 0 : 1);
+}
+function stageOf(r, now) {
+  const s = r.status;
+  if (s === "created") return "new";
+  if (s === "cancelled") return "cancelled";
+  if (s === "lost") return "lost";
+  if (s === "rto_delivered") return "rto_lost";
+  if (s.startsWith("rto")) return "rto_moving";
+  if (s === "delivered") {
+    if (r.fin.remit === "paid") return "paid";
+    return now - new Date(r.shipment?.events.delivered || r.orderDate) > PAYOUT_LATE_DAYS * DAY ? "late" : "due";
+  }
+  const g = groupOf(s);
+  return g === "in_transit" ? "transit" : g === "out_for_delivery" ? "ofd" : g === "ndr" ? "ndr" : g.startsWith("pickup") ? "pickup" : null;
+}
+function financeRecords(period, now = Date.now()) {
+  // Clones are judged against the whole history (any payment mode), then the period is applied.
+  const fams = new Map(), staged = [];
+  for (const r of store.byId.values()) {
+    if (r.fin.reverse || r.payment === "reverse") continue;
+    const x = { r, stage: stageOf(r, now), fam: family(r) };
+    staged.push(x);
+    if (!fams.has(x.fam)) fams.set(x.fam, []);
+    fams.get(x.fam).push(x);
+  }
+  const out = [];
+  for (const x of staged) {
+    if (x.r.payment !== "cod" || !x.stage || !inPeriod(x.r.orderDate, period, now)) continue;
+    let bucket = x.stage;
+    const fam = fams.get(x.fam);
+    const firstOf = (stage) => fam.filter((y) => y.stage === stage).sort((a, b) => byDateDesc(b.r, a.r) || String(a.r.id).localeCompare(String(b.r.id)))[0] === x;
+    if (bucket === "new") {
+      if (fam.some((y) => y.r.shipment) || !firstOf("new")) bucket = "copies";
+      else if (now - new Date(x.r.orderDate) > NEW_MAX_DAYS * DAY) bucket = "new_old";
+    } else if (bucket === "rto_lost") {
+      if (fam.some((y) => y !== x && ["paid", "due", "late", "rto_moving", "lost", ...MOVING].includes(y.stage))) bucket = "rto_resent";
+      else if (!firstOf("rto_lost")) bucket = "rto_resent"; // earlier attempts of the same order count once
+    }
+    out.push({ ...x.r, bucket });
+  }
+  return out;
+}
+function finance(period) {
+  const b = Object.fromEntries(FIN_BUCKETS.map((x) => [x.key, { ...x, count: 0, amount: 0 }]));
+  for (const r of financeRecords(period)) { b[r.bucket].count++; b[r.bucket].amount += Number(r.cod) || 0; }
+  for (const k in b) b[k].amount = Math.round(b[k].amount);
+  return Object.values(b);
+}
+
+// ---------- loss from returned and lost orders ----------
+// An order is listed once, in the month (IST) its latest return started (or it was marked lost).
+// Shipping = every parcel booked for it, clones included. rto_charges is only a quote unless the parcel was returned.
+// Garment cost and commission count once per order, and not when a clone was delivered or is still on the way.
+const num = (v) => (v === undefined || v === "" || !(Number(v) >= 0) ? null : Number(v));
+const COSTS = { tshirt: num(process.env.COST_TSHIRT), sweatshirt: num(process.env.COST_SWEATSHIRT), hoodie: num(process.env.COST_HOODIE) };
+const COMMISSION = num(process.env.COMMISSION_PCT);
+const LOSS_READY = COMMISSION !== null && Object.values(COSTS).every((v) => v !== null);
+const garment = (name) => /sweat\s*-?\s*shirt/i.test(name) ? "sweatshirt" : /hood/i.test(name) ? "hoodie" : /t\s*-?\s*shirt|\btee\b|polo/i.test(name) ? "tshirt" : null;
+const isRto = (r) => String(r.status).startsWith("rto");
+const istMonth = (d) => new Date(new Date(d).getTime() + 5.5 * 3600e3).toISOString().slice(0, 7);
+const lostAt = (r) => r.shipment?.events.rtoInitiated || r.shipment?.events.rtoDelivered || r.updatedAt || r.orderDate;
+function lossRecords() {
+  const fams = new Map();
+  for (const r of store.byId.values()) {
+    if (r.fin.reverse || r.payment === "reverse" || !r.shipment || r.status === "cancelled") continue;
+    const f = family(r);
+    if (!fams.has(f)) fams.set(f, []);
+    fams.get(f).push(r);
+  }
+  const out = [];
+  for (const parcels of fams.values()) {
+    const bad = parcels.filter((r) => isRto(r) || r.status === "lost").sort((a, b) => String(lostAt(b)).localeCompare(String(lostAt(a))));
+    if (!bad.length) continue;
+    const base = [...parcels].sort((a, b) => byDateDesc(b, a) || String(a.number).length - String(b.number).length)[0];
+    const outcome = parcels.some((r) => r.status === "delivered") ? "recovered" : parcels.length > bad.length ? "resent" : "lost";
+    const L = { shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, clone: 0, unknown: 0 };
+    for (const r of parcels) {
+      L.shipping += r.fin.fwd; L.codFee += r.fin.codFee; L.weight += r.fin.weight;
+      if (isRto(r)) L.rto += r.fin.rto;
+      if (r !== base) L.clone += r.fin.fwd + r.fin.codFee + r.fin.weight + (isRto(r) ? r.fin.rto : 0);
+    }
+    if (outcome === "lost") {
+      for (const i of base.items) { const g = garment(i.name); if (g) L.garment += COSTS[g] * (Number(i.qty) || 1); else L.unknown++; }
+      L.commission = (Number(base.total) || 0) * COMMISSION / 100;
+    }
+    L.total = L.shipping + L.codFee + L.rto + L.weight + L.garment + L.commission;
+    out.push({ ...bad[0], bucket: "loss", outcome, parcels: parcels.length, loss: L, lossMonth: istMonth(lostAt(bad[0])) });
+  }
+  return out;
+}
+function lossByMonth() {
+  const months = new Map(), now = istMonth(Date.now());
+  const get = (m) => { if (!months.has(m)) months.set(m, { month: m, orders: 0, lost: 0, resent: 0, recovered: 0, clones: 0, shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, clone: 0, unknown: 0, total: 0 }); return months.get(m); };
+  get(now);
+  for (const r of lossRecords()) {
+    const m = get(r.lossMonth);
+    m.orders++; m[r.outcome]++; m.clones += r.parcels - 1;
+    for (const k in r.loss) m[k] += r.loss[k];
+  }
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
 }
 
 // ---------- customer summary (phone search) ----------
@@ -347,6 +491,23 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === "/api/summary") {
         return send(res, 200, { ready: store.ready, updatedAt: store.builtAt, total: store.byId.size, groups: counts(), attention: store.ready ? attention().length : 0 });
+      }
+      if (url.pathname === "/api/finance") {
+        if (!store.ready) return send(res, 200, { loading: true });
+        const period = FIN_PERIODS.includes(url.searchParams.get("period")) ? url.searchParams.get("period") : "all";
+        return send(res, 200, { period, updatedAt: store.builtAt, buckets: finance(period), loss: LOSS_READY ? { months: lossByMonth(), commission: COMMISSION } : null });
+      }
+      if (url.pathname === "/api/finance/orders") {
+        if (!store.ready) return send(res, 200, { orders: [], loading: true });
+        const period = FIN_PERIODS.includes(url.searchParams.get("period")) ? url.searchParams.get("period") : "all";
+        const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+        if (url.searchParams.get("bucket") === "loss") {
+          const month = url.searchParams.get("month");
+          const all = (LOSS_READY ? lossRecords() : []).filter((r) => r.lossMonth === month).sort((a, b) => b.loss.total - a.loss.total);
+          return send(res, 200, { orders: all.slice((page - 1) * 20, page * 20).map(pub), hasMore: page * 20 < all.length });
+        }
+        const all = financeRecords(period).filter((r) => r.bucket === url.searchParams.get("bucket")).sort(byDateDesc);
+        return send(res, 200, { orders: all.slice((page - 1) * 20, page * 20).map(pub), hasMore: page * 20 < all.length });
       }
       if (url.pathname === "/api/attention") {
         if (!store.ready) return send(res, 200, { orders: [], loading: true });

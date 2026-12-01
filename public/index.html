@@ -80,7 +80,7 @@
   .login input { width: 100%; height: 52px; margin: 18px 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 0 14px; font-size: 20px; letter-spacing: .2em; text-align: center; }
   .login .btn { width: 100%; }
   .err { color: var(--s-bad); font-size: 14px; min-height: 20px; }
-  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-top: 14px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-top: 14px; }
   .tab { height: 40px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 15px; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
   .tab[aria-selected="true"] { background: var(--ink); color: var(--card); }
   .pill { font-size: 12px; font-weight: 700; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--s-bad); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
@@ -91,6 +91,19 @@
   .tile b { display: block; font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .tile span { display: block; font-size: 12.5px; line-height: 1.25; color: var(--muted); }
   .tile[aria-pressed="true"] { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset; }
+  .tiles.fin { grid-template-columns: 1fr 1fr; }
+  .tiles.fin b { font-size: 19px; }
+  .tiles.fin .tile { vertical-align: top; align-content: start; }
+  .finsum { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .finsum b { color: var(--ink); font-size: 15px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  .loss { margin-top: 12px; --c: var(--s-bad); }
+  .loss .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .loss select { font: inherit; font-size: 15px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 8px; }
+  .loss .amt { font-size: 28px; font-weight: 700; color: var(--s-bad); margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .loss .kv { margin-top: 10px; gap: 6px 14px; }
+  .loss .kv dd { font-variant-numeric: tabular-nums; }
+  .loss .kv .t { border-top: 1px solid var(--line); padding-top: 6px; color: var(--ink); font-weight: 650; }
+  .loss .btn { width: 100%; margin-top: 12px; }
   .updated { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
 
   .why { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--c); display: flex; gap: 6px; align-items: baseline; }
@@ -137,9 +150,11 @@
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tabAll" aria-selected="true">All orders</button>
         <button class="tab" role="tab" id="tabAttn" aria-selected="false">Attention <span class="pill" id="attnCount" hidden></span></button>
+        <button class="tab" role="tab" id="tabFin" aria-selected="false">Finance</button>
       </div>
       <div id="tiles" class="tiles"></div>
       <div class="chips" id="chips" role="toolbar" aria-label="Filter" hidden></div>
+      <div id="fin" hidden></div>
       <div class="updated" id="updated"></div>
       <h2 id="listTitle">Recent orders</h2>
       <div class="list" id="list"></div>
@@ -152,6 +167,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => n == null ? "" : "₹" + Number(n).toLocaleString("en-IN");
+const rupees = (n) => money(Math.round(n));
 const fmt = (d, withTime = true) => {
   if (!d) return "";
   const dt = new Date(d);
@@ -197,7 +213,8 @@ function summaryCard(o) {
   return `<div class="card tap" data-id="${esc(o.id)}" role="button" tabindex="0">
     <div class="row"><div class="num">${esc(o.number)}</div>${badge(o)}</div>
     <div class="sub">${esc(where)}</div>
-    <div class="row sub"><span>${fmt(o.orderDate)}</span><span>${money(o.total)} · ${esc(o.payment || "")}</span></div>
+    <div class="row sub"><span>${fmt(o.orderDate)}</span><span>${mode === "fin" && $("#results").innerHTML === "" ? `COD ${money(o.cod)} of ${money(o.total)}` : `${money(o.total)} · ${esc(o.payment || "")}`}</span></div>
+    ${o.loss ? `<div class="row sub" style="color:var(--s-bad);font-weight:600"><span>${o.outcome === "recovered" ? "Clone delivered" : o.outcome === "resent" ? "Clone on the way" : "Not recovered"}${o.parcels > 1 ? ` · ${o.parcels} parcels` : ""}</span><span>Loss ${rupees(o.loss.total)}</span></div>` : ""}
     ${o.attention ? `<div class="why" style="--c:var(${o.attention.level === 1 ? "--s-bad" : o.attention.level === 2 ? "--s-rto" : "--s-ready"})">${esc(o.attention.text)}</div>` : ""}
   </div>`;
 }
@@ -350,10 +367,10 @@ let mode = "all", filter = "", page = 1, summary = null;
 
 const ago = (t) => { if (!t) return ""; const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
 function renderTiles() {
-  if (!summary?.ready) { $("#tiles").innerHTML = ""; $("#updated").textContent = "Loading order counts…"; return; }
+  if (!summary?.ready) { $("#tiles").innerHTML = ""; if (mode === "all") $("#updated").textContent = "Loading order counts…"; return; }
   const tiles = summary.groups;
   $("#tiles").innerHTML = tiles.map((g) => `<button class="tile" data-g="${g.key}" aria-pressed="${g.key === filter}" style="--c:var(${GROUP_COLOR[g.key] || "--accent"})"><b>${g.count.toLocaleString("en-IN")}</b><span>${esc(g.label)}</span></button>`).join("");
-  $("#updated").textContent = `${summary.total.toLocaleString("en-IN")} orders · updated ${ago(summary.updatedAt)}${filter ? " · tap the tile again to show all" : ""}`;
+  if (mode === "all") $("#updated").textContent = `${summary.total.toLocaleString("en-IN")} orders · updated ${ago(summary.updatedAt)}${filter ? " · tap the tile again to show all" : ""}`;
   $("#attnCount").textContent = summary.attention; $("#attnCount").hidden = !summary.attention;
 }
 async function loadSummary() {
@@ -369,52 +386,120 @@ $("#tiles").onclick = (e) => {
 };
 
 function setMode(m) {
-  mode = m; filter = "";
+  mode = m; filter = m === "fin" ? "transit" : "";
   $("#tabAll").setAttribute("aria-selected", m === "all");
   $("#tabAttn").setAttribute("aria-selected", m === "attn");
+  $("#tabFin").setAttribute("aria-selected", m === "fin");
   $("#tiles").hidden = m !== "all";
-  $("#chips").hidden = m !== "attn";
-  $("#updated").hidden = m !== "all";
-  $("#listTitle").textContent = m === "all" ? "Recent orders" : "Needs attention";
+  $("#chips").hidden = m === "all";
+  $("#chips").innerHTML = "";
+  $("#fin").hidden = m !== "fin";
+  $("#updated").hidden = m === "attn";
+  $("#updated").textContent = "";
+  $("#listTitle").textContent = m === "all" ? "Recent orders" : m === "attn" ? "Needs attention" : "In transit";
   if (m === "all") renderTiles();
+  if (m === "fin") loadFinance();
   loadList(true);
 }
 $("#tabAll").onclick = () => setMode("all");
 $("#tabAttn").onclick = () => setMode("attn");
+$("#tabFin").onclick = () => setMode("fin");
+
+// ---------- finance ----------
+const PERIODS = [["all", "All time"], ["month", "This month"], ["last_month", "Last month"], ["30d", "Last 30 days"]];
+const FIN_COLOR = { new: "--s-new", pickup: "--s-ready", transit: "--s-transit", ofd: "--s-ofd", ndr: "--s-bad", due: "--s-ready", late: "--s-bad",
+  paid: "--s-done", rto_moving: "--s-rto", rto_lost: "--s-bad", rto_resent: "--s-rto", lost: "--s-bad", cancelled: "--s-new", new_old: "--s-new", copies: "--s-new" };
+const SECTIONS = [["coming", "COD still to collect"], ["payout", "COD delivered"], ["returns", "Returns and losses"], ["other", "Not counted above"]];
+const monthName = (m) => new Date(m + "-15").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+let lossMonth = "";
+function lossCard() {
+  if (!fin.loss) return `<div class="card loss"><b>Loss from returns</b><div class="sub">Set COST_TSHIRT, COST_SWEATSHIRT, COST_HOODIE and COMMISSION_PCT on the server to see this.</div></div>`;
+  const ms = fin.loss.months;
+  const m = ms.find((x) => x.month === lossMonth) || ms[0];
+  lossMonth = m.month;
+  const rows = [["Shipping (all parcels)", m.shipping], ["COD fees", m.codFee], ["Return (RTO) charges", m.rto], ["Weight charges", m.weight], ["Manufacturing", m.garment], [`Commission ${fin.loss.commission}%`, m.commission]];
+  return `<div class="card loss"><div class="head"><b>Loss from returns</b><select id="lossMonth" aria-label="Month">${ms.map((x, i) => `<option value="${x.month}" ${x === m ? "selected" : ""}>${i ? monthName(x.month) : "This month"}</option>`).join("")}</select></div>
+    <div class="amt">${rupees(m.total)}</div>
+    <div class="sub">${m.orders} order${m.orders === 1 ? "" : "s"}: ${m.lost} not recovered, ${m.resent} re-sent, ${m.recovered} recovered by clone</div>
+    <dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${rupees(v)}</dd>`).join("")}<dt class="t">Total</dt><dd class="t">${rupees(m.total)}</dd></dl>
+    ${m.clones ? `<div class="sub" style="margin-top:8px">Includes ${rupees(m.clone)} spent on ${m.clones} clone parcel${m.clones === 1 ? "" : "s"}.</div>` : ""}
+    ${m.unknown ? `<div class="sub" style="color:var(--s-bad)">${m.unknown} item${m.unknown === 1 ? "" : "s"} without a known manufacturing cost.</div>` : ""}
+    ${m.orders ? `<button class="btn" id="lossList">See these orders</button>` : ""}</div>`;
+}
+$("#fin").onchange = (e) => {
+  if (e.target.id !== "lossMonth") return;
+  lossMonth = e.target.value; renderFinance();
+  if (filter === "loss") loadList(true);
+};
+let period = "all", fin = null, finSeq = 0;
+function renderFinance() {
+  if (mode !== "fin") return;
+  $("#chips").innerHTML = PERIODS.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${k === period}">${l}</button>`).join("");
+  if (!fin) { $("#fin").innerHTML = `<div class="skel" style="margin-top:12px"></div>`; return; }
+  $("#fin").innerHTML = lossCard() + SECTIONS.map(([key, label]) => {
+    const bs = fin.buckets.filter((b) => b.section === key);
+    const total = bs.reduce((t, b) => t + b.amount, 0);
+    return `<h2 class="finsum"><span>${label}</span>${key === "other" ? "" : `<b>${money(total)}</b>`}</h2><div class="tiles fin" style="margin-top:0">${bs.map((b) =>
+      `<button class="tile" data-b="${b.key}" aria-pressed="${b.key === filter}" style="--c:var(${FIN_COLOR[b.key]})"><b>${money(b.amount)}</b><span>${esc(b.label)} · ${b.count.toLocaleString("en-IN")}</span></button>`).join("")}</div>`;
+  }).join("");
+  $("#updated").textContent = `COD amount to collect, by order date · updated ${ago(fin.updatedAt)}`;
+  $("#listTitle").textContent = fin.buckets.find((b) => b.key === filter)?.label || (filter === "loss" ? `Loss orders · ${monthName(lossMonth)}` : "");
+}
+async function loadFinance() {
+  const seq = ++finSeq;
+  renderFinance();
+  try {
+    const d = await api("/api/finance?period=" + period);
+    if (seq !== finSeq || mode !== "fin") return;
+    if (d.loading) return setTimeout(() => { if (mode === "fin" && seq === finSeq) { loadFinance(); loadList(true); } }, 5000);
+    fin = d; renderFinance();
+  } catch (err) { if (err.message !== "login" && seq === finSeq) $("#fin").innerHTML = `<div class="msg">${esc(err.message)}</div>`; }
+}
+$("#fin").onclick = (e) => {
+  const t = e.target.closest(".tile, #lossList"); if (!t) return;
+  filter = t.dataset.b || "loss"; renderFinance(); loadList(true);
+  $("#listTitle").scrollIntoView({ behavior: "smooth", block: "center" });
+};
 $("#chips").onclick = (e) => {
   const b = e.target.closest(".chip"); if (!b) return;
+  if (mode === "fin") { period = b.dataset.p; fin = null; loadFinance(); loadList(true); return; }
   filter = b.dataset.f;
   document.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", c === b));
   loadList(true);
 };
 
+let listSeq = 0;
 async function loadList(reset) {
+  const seq = ++listSeq; // ignore replies for a list the user has already left
   if (reset) { page = 1; $("#list").innerHTML = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`; }
   $("#more").hidden = true;
   try {
-    const url = mode === "attn"
+    const url = mode === "fin"
+      ? `/api/finance/orders?bucket=${filter}&period=${period}&month=${lossMonth}&page=${page}`
+      : mode === "attn"
       ? `/api/attention?page=${page}${filter ? "&type=" + filter : ""}`
       : `/api/recent?page=${page}${filter ? "&status=" + filter : ""}`;
     const data = await api(url);
+    if (seq !== listSeq) return;
     const { orders, hasMore } = data;
     if (mode === "attn" && reset && data.types) {
       const chips = [{ key: "", label: "All", count: data.total }, ...data.types.filter((t) => t.count)];
       $("#chips").innerHTML = chips.map((t) => `<button class="chip" data-f="${t.key}" aria-pressed="${t.key === filter}">${esc(t.label)} · ${t.count}</button>`).join("");
     }
     remember(orders);
-    const empty = mode === "attn" ? (data.loading ? "Still loading orders…" : "Nothing needs attention right now 🎉") : "No orders here.";
+    const empty = data.loading ? "Still loading orders…" : mode === "attn" ? (data.loading ? "Still loading orders…" : "Nothing needs attention right now 🎉") : "No orders here.";
     const html = orders.map(summaryCard).join("");
     if (reset) $("#list").innerHTML = html || `<div class="msg">${empty}</div>`;
     else $("#list").insertAdjacentHTML("beforeend", html);
     $("#more").hidden = !hasMore;
-  } catch (err) { if (err.message !== "login") $("#list").innerHTML = `<div class="msg">${esc(err.message)}</div>`; }
+  } catch (err) { if (err.message !== "login" && seq === listSeq) $("#list").innerHTML = `<div class="msg">${esc(err.message)}</div>`; }
 }
 $("#more").onclick = () => { page++; loadList(false); };
 
 // ---------- start ----------
 function startApp() {
   showApp(); loadSummary(); loadList(true);
-  setInterval(loadSummary, 2 * 60e3);
+  setInterval(() => { loadSummary(); if (mode === "fin") loadFinance(); }, 2 * 60e3);
   const q = new URLSearchParams(location.search).get("q");
   if (q) { $("#q").value = q; $("#searchForm").requestSubmit(); }
 }

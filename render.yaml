@@ -16,5 +16,13 @@ services:
         sync: false
       - key: TEAM_PASSCODE
         sync: false
+      - key: COST_TSHIRT
+        sync: false
+      - key: COST_SWEATSHIRT
+        sync: false
+      - key: COST_HOODIE
+        sync: false
+      - key: COMMISSION_PCT
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
