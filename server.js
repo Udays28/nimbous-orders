@@ -312,7 +312,8 @@ function finance(period) {
 // ---------- loss from returned and lost orders ----------
 // An order is listed once, in the month (IST) its latest return started (or it was marked lost).
 // Shipping = every parcel booked for it, clones included. rto_charges is only a quote unless the parcel was returned.
-// Garment cost and commission count once per order, and not when a clone was delivered or is still on the way.
+// Only COD orders: a prepaid order was already paid for. Garment cost and commission count once per order, minus the
+// part the customer paid in advance (order value - COD to collect), and not when a clone was delivered or is still on the way.
 const num = (v) => (v === undefined || v === "" || !(Number(v) >= 0) ? null : Number(v));
 const COSTS = { tshirt: num(process.env.COST_TSHIRT), sweatshirt: num(process.env.COST_SWEATSHIRT), hoodie: num(process.env.COST_HOODIE) };
 const COMMISSION = num(process.env.COMMISSION_PCT);
@@ -334,8 +335,9 @@ function lossRecords() {
     const bad = parcels.filter((r) => isRto(r) || r.status === "lost").sort((a, b) => String(lostAt(b)).localeCompare(String(lostAt(a))));
     if (!bad.length) continue;
     const base = [...parcels].sort((a, b) => byDateDesc(b, a) || String(a.number).length - String(b.number).length)[0];
+    if (base.payment !== "cod") continue;
     const outcome = parcels.some((r) => r.status === "delivered") ? "recovered" : parcels.length > bad.length ? "resent" : "lost";
-    const L = { shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, clone: 0, unknown: 0 };
+    const L = { shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, advance: 0, clone: 0, unknown: 0 };
     for (const r of parcels) {
       L.shipping += r.fin.fwd; L.codFee += r.fin.codFee; L.weight += r.fin.weight;
       if (isRto(r)) L.rto += r.fin.rto;
@@ -344,15 +346,16 @@ function lossRecords() {
     if (outcome === "lost") {
       for (const i of base.items) { const g = garment(i.name); if (g) L.garment += COSTS[g] * (Number(i.qty) || 1); else L.unknown++; }
       L.commission = (Number(base.total) || 0) * COMMISSION / 100;
+      L.advance = Math.max(0, (Number(base.total) || 0) - (Number(base.cod) || 0));
     }
-    L.total = L.shipping + L.codFee + L.rto + L.weight + L.garment + L.commission;
+    L.total = L.shipping + L.codFee + L.rto + L.weight + L.garment + L.commission - L.advance;
     out.push({ ...bad[0], bucket: "loss", outcome, parcels: parcels.length, loss: L, lossMonth: istMonth(lostAt(bad[0])) });
   }
   return out;
 }
 function lossByMonth() {
   const months = new Map(), now = istMonth(Date.now());
-  const get = (m) => { if (!months.has(m)) months.set(m, { month: m, orders: 0, lost: 0, resent: 0, recovered: 0, clones: 0, shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, clone: 0, unknown: 0, total: 0 }); return months.get(m); };
+  const get = (m) => { if (!months.has(m)) months.set(m, { month: m, orders: 0, lost: 0, resent: 0, recovered: 0, clones: 0, shipping: 0, codFee: 0, rto: 0, weight: 0, garment: 0, commission: 0, advance: 0, clone: 0, unknown: 0, total: 0 }); return months.get(m); };
   get(now);
   for (const r of lossRecords()) {
     const m = get(r.lossMonth);

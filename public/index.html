@@ -167,7 +167,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => n == null ? "" : "₹" + Number(n).toLocaleString("en-IN");
-const rupees = (n) => money(Math.round(n));
+const rupees = (n) => (Math.round(n) < 0 ? "−" : "") + money(Math.abs(Math.round(n)));
 const fmt = (d, withTime = true) => {
   if (!d) return "";
   const dt = new Date(d);
@@ -214,7 +214,7 @@ function summaryCard(o) {
     <div class="row"><div class="num">${esc(o.number)}</div>${badge(o)}</div>
     <div class="sub">${esc(where)}</div>
     <div class="row sub"><span>${fmt(o.orderDate)}</span><span>${mode === "fin" && $("#results").innerHTML === "" ? `COD ${money(o.cod)} of ${money(o.total)}` : `${money(o.total)} · ${esc(o.payment || "")}`}</span></div>
-    ${o.loss ? `<div class="row sub" style="color:var(--s-bad);font-weight:600"><span>${o.outcome === "recovered" ? "Clone delivered" : o.outcome === "resent" ? "Clone on the way" : "Not recovered"}${o.parcels > 1 ? ` · ${o.parcels} parcels` : ""}</span><span>Loss ${rupees(o.loss.total)}</span></div>` : ""}
+    ${o.loss ? `<div class="row sub" style="color:var(--s-bad);font-weight:600"><span>${o.outcome === "recovered" ? "Clone delivered" : o.outcome === "resent" ? "Clone on the way" : "Not recovered"}${o.parcels > 1 ? ` · ${o.parcels} parcels` : ""}</span><span>${o.loss.total < 0 ? `Gain ${rupees(-o.loss.total)}` : `Loss ${rupees(o.loss.total)}`}</span></div>` : ""}
     ${o.attention ? `<div class="why" style="--c:var(${o.attention.level === 1 ? "--s-bad" : o.attention.level === 2 ? "--s-rto" : "--s-ready"})">${esc(o.attention.text)}</div>` : ""}
   </div>`;
 }
@@ -417,10 +417,10 @@ function lossCard() {
   const ms = fin.loss.months;
   const m = ms.find((x) => x.month === lossMonth) || ms[0];
   lossMonth = m.month;
-  const rows = [["Shipping (all parcels)", m.shipping], ["COD fees", m.codFee], ["Return (RTO) charges", m.rto], ["Weight charges", m.weight], ["Manufacturing", m.garment], [`Commission ${fin.loss.commission}%`, m.commission]];
+  const rows = [["Shipping (all parcels)", m.shipping], ["COD fees", m.codFee], ["Return (RTO) charges", m.rto], ["Weight charges", m.weight], ["Manufacturing", m.garment], [`Commission ${fin.loss.commission}%`, m.commission], ["Advance paid by customers", -m.advance]];
   return `<div class="card loss"><div class="head"><b>Loss from returns</b><select id="lossMonth" aria-label="Month">${ms.map((x, i) => `<option value="${x.month}" ${x === m ? "selected" : ""}>${i ? monthName(x.month) : "This month"}</option>`).join("")}</select></div>
     <div class="amt">${rupees(m.total)}</div>
-    <div class="sub">${m.orders} order${m.orders === 1 ? "" : "s"}: ${m.lost} not recovered, ${m.resent} re-sent, ${m.recovered} recovered by clone</div>
+    <div class="sub">COD orders only. ${m.orders} order${m.orders === 1 ? "" : "s"}: ${m.lost} not recovered, ${m.resent} re-sent, ${m.recovered} recovered by clone</div>
     <dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${rupees(v)}</dd>`).join("")}<dt class="t">Total</dt><dd class="t">${rupees(m.total)}</dd></dl>
     ${m.clones ? `<div class="sub" style="margin-top:8px">Includes ${rupees(m.clone)} spent on ${m.clones} clone parcel${m.clones === 1 ? "" : "s"}.</div>` : ""}
     ${m.unknown ? `<div class="sub" style="color:var(--s-bad)">${m.unknown} item${m.unknown === 1 ? "" : "s"} without a known manufacturing cost.</div>` : ""}
